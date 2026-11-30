@@ -3,10 +3,12 @@ package org.sleeptone.android.update
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.sleeptone.android.BuildConfig
 import java.io.File
 
@@ -79,7 +81,18 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
                     if (result.release.version.code == prefs.ignoredVersionCode) {
                         State.UpToDate(result.current)
                     } else {
-                        State.Available(result.release)
+                        // 之前已经下过这个包 → 直接回到「可以安装」，
+                        // 不用让用户再点一次「下载更新」。
+                        val file = downloadedFile(result.release)
+                        val ready = withContext(Dispatchers.IO) {
+                            file.exists() &&
+                                downloader.canReuse(file, result.release.apkSizeBytes)
+                        }
+                        if (ready) {
+                            State.ReadyToInstall(file, result.release)
+                        } else {
+                            State.Available(result.release)
+                        }
                     }
                 }
                 is UpdateChecker.Result.Failed ->
@@ -104,6 +117,13 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** 已下载的更新包在缓存里的文件名 */
+    private fun downloadedFile(release: ReleaseInfo): File =
+        File(
+            File(getApplication<Application>().cacheDir, "updates"),
+            "sleeptone-v${release.version.name}-${release.version.code}.apk"
+        )
 
     /** 用户点「以后再说」：这个版本不再提示 */
     fun ignore(release: ReleaseInfo) {

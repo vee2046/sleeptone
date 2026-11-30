@@ -27,7 +27,7 @@ class UpdateDownloader(private val cacheDir: File) {
      * 大小对得上就一定能用；大小对不上时，再看看它是不是个结构完整的 APK
      * （能解析出签名证书）。两者都不满足就重新下载。
      */
-    private fun isReusable(file: File, expectedSize: Long): Boolean {
+    fun canReuse(file: File, expectedSize: Long): Boolean {
         if (expectedSize > 0 && file.length() == expectedSize) return true
         return ApkSignatures.certificates(file).isNotEmpty()
     }
@@ -55,7 +55,7 @@ class UpdateDownloader(private val cacheDir: File) {
         //     不是下载中断留下的半截文件。
         // 下载过程用的是「先写 .part、成功后改名」的原子做法，
         // 所以正式文件名出现，就意味着上一次下载是完整收尾的。
-        if (target.exists() && isReusable(target, expectedSize)) {
+        if (target.exists() && canReuse(target, expectedSize)) {
             onProgress(target.length(), expectedSize)
             return@withContext Result.Success(target, target.length())
         }
