@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SleepTone</string>
+
+    <string name="notif_channel_name">睡眠监测</string>
+    <string name="notif_channel_desc">显示录音状态，并提供停止按钮</string>
+
+    <string name="notif_title">正在监测打呼</string>
+    <string name="notif_text">把手机放在床头，点通知上的「停止」结束并生成报告</string>
+    <string name="notif_stop">停止</string>
+</resources>

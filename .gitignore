@@ -1,0 +1,19 @@
+# Gradle
+.gradle/
+build/
+local.properties
+.kotlin/
+
+# 本地工具链（gradle 发行包等）
+.tools/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 注意：sleeptone-debug.apk 是**故意不忽略**的——
+# 它放在项目根目录就是为了方便直接安装。
+# 正式发布请用 GitHub Release（见 .github/workflows/release.yml），
+# 那个 release 版的 APK 不进 git（它每次发版都会变，没必要堆进历史）。
+sleeptone-release.apk

@@ -1,0 +1,49 @@
+name: CI
+
+# 每次推送和每个 PR 都跑一遍：
+# 核心库测试 + App 单元测试 + 构建 APK
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建与测试
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: yes
+
+      - name: 核心库单元测试
+        run: ./gradlew :core:test --console=plain
+
+      - name: App 单元测试
+        run: ./gradlew :android-app:testDebugUnitTest --console=plain
+
+      - name: 构建 APK
+        run: ./gradlew :android-app:assembleDebug --console=plain
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sleeptone-debug-apk
+          path: android-app/build/outputs/apk/debug/*.apk
+          retention-days: 14

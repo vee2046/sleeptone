@@ -1,0 +1,120 @@
+name: Release
+
+# 打一个 v 开头的 tag 就会自动发一个 GitHub Release，
+# Release 里挂着 APK，App 里的「检查更新」就是去那儿找的。
+#
+# 用法：
+#   1. 改 gradle.properties 里的 appVersionName / appVersionCode
+#   2. git tag v0.2.0 && git push --tags
+#
+# tag 和版本号对不上会直接失败——防止发出一个「tag 写错、
+# APK 版本号却是另一个」的 Release，把用户的自动更新搞乱。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的版本号，例如 v0.2.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 发布到 GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: yes
+
+      - name: 校验 tag 和版本号一致
+        run: |
+          set -euo pipefail
+          NAME=$(grep -E '^appVersionName=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          CODE=$(grep -E '^appVersionCode=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "tag=$TAG  appVersionName=$NAME  appVersionCode=$CODE"
+          if [ "$TAG" != "v$NAME" ]; then
+            echo "::error::tag $TAG 和 gradle.properties 里的 appVersionName=$NAME 对不上，先改版本号或者改 tag"
+            exit 1
+          fi
+
+      - name: 跑测试（测试不过不发版）
+        run: ./gradlew :core:test :android-app:testDebugUnitTest --console=plain
+
+      - name: 构建 release APK
+        run: ./gradlew :android-app:assembleRelease --console=plain
+
+      - name: 检查 APK 签名
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | head -1)
+          "$APKSIGNER" verify --print-certs android-app/build/outputs/apk/release/android-app-release.apk | head -20
+
+      - name: 整理发布产物
+        run: |
+          set -euo pipefail
+          NAME=$(grep -E '^appVersionName=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          CODE=$(grep -E '^appVersionCode=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          APK="sleeptone-v${NAME}-${CODE}.apk"
+          mv android-app/build/outputs/apk/release/android-app-release.apk "$APK"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          printf '{\n  "version_name": "%s",\n  "version_code": %s,\n  "apk_asset": "%s",\n  "sha256": "%s"\n}\n' \
+            "$NAME" "$CODE" "$APK" "$SHA" > sleeptone-release.json
+          echo "APK=$APK"
+          echo "SHA=$SHA"
+
+      - name: 创建 Release 并上传
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          NAME=$(grep -E '^appVersionName=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          CODE=$(grep -E '^appVersionCode=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          APK="sleeptone-v${NAME}-${CODE}.apk"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+
+          AUTO_NOTES=""
+          if AUTO_NOTES=$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$TAG" -f target_commitish="${{ github.sha }}" --jq '.body' 2>/dev/null); then
+            :
+          else
+            AUTO_NOTES=""
+          fi
+
+          {
+            echo "## 下载"
+            echo ""
+            echo "- Android：\`$APK\`"
+            echo "- SHA-256：\`$SHA\`"
+            echo ""
+            echo "把 APK 传到手机上直接安装即可（Android 8 以上要允许「安装未知来源应用」）。"
+            echo "已经装了旧版的话，直接装这个包会原地升级，不会动你的历史记录。"
+            echo ""
+            if [ -n "$AUTO_NOTES" ]; then
+              echo "$AUTO_NOTES"
+            fi
+          } > notes.md
+
+          gh release create "$TAG" \
+            --title "SleepTone $TAG" \
+            --notes-file notes.md \
+            "$APK" sleeptone-release.json

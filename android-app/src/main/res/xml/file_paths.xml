@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 导出报告用的 JSON -->
+    <cache-path
+        name="share"
+        path="share/" />
+
+    <!-- 下载的新版本 APK，安装前会校验签名 -->
+    <cache-path
+        name="updates"
+        path="updates/" />
+</paths>

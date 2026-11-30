@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 月牙 -->
+    <path
+        android:fillColor="#7C9CFF"
+        android:pathData="M52,32 m-23,0 a23,23 0 1,0 46,0 a23,23 0 1,0 -46,0" />
+    <path
+        android:fillColor="#141A2B"
+        android:pathData="M60,26 m-21,0 a21,21 0 1,0 42,0 a21,21 0 1,0 -42,0" />
+
+    <!-- 声波条 -->
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M74,50 h4 v8 h-4 z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M81,44 h4 v20 h-4 z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M88,38 h4 v32 h-4 z" />
+</vector>
