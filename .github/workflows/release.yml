@@ -41,7 +41,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
-          accept-android-sdk-licenses: yes
+          accept-android-sdk-licenses: true
 
       - name: 校验 tag 和版本号一致
         run: |

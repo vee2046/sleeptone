@@ -30,7 +30,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
-          accept-android-sdk-licenses: yes
+          accept-android-sdk-licenses: true
 
       - name: 核心库单元测试
         run: ./gradlew :core:test --console=plain
