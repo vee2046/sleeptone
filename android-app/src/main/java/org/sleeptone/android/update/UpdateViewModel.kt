@@ -93,7 +93,7 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = State.Downloading(0, release.apkSizeBytes)
         viewModelScope.launch {
             val name = "sleeptone-v${release.version.name}-${release.version.code}.apk"
-            val result = downloader.download(release.apkUrl, name) { done, total ->
+            val result = downloader.download(release.apkUrl, name, release.apkSizeBytes) { done, total ->
                 _state.value = State.Downloading(done, total)
             }
             _state.value = when (result) {

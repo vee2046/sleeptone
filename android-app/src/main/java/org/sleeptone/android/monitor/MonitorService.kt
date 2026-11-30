@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.sleeptone.android.MainActivity
 import org.sleeptone.android.BuildConfig
 import org.sleeptone.android.R
@@ -203,6 +204,7 @@ class MonitorService : Service() {
     private fun save(report: NightReport, suggestions: List<String>) {
         val m = report.metrics
         val q = report.quality
+        val appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
         val entity = NightEntity(
             id = UUID.randomUUID().toString(),
             startAt = startedAt,
@@ -223,9 +225,9 @@ class MonitorService : Service() {
             blockedReason = q.blockedReason,
             suggestions = suggestions.joinToString("\n"),
             algorithmVersion = report.algorithmVersion,
-            appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            appVersion = appVersion,
             configHash = report.configHash,
-            reportJson = report.toJson()
+            reportJson = reportJsonWithAppVersion(report, appVersion)
         )
         scope.launch(Dispatchers.IO) {
             try {
@@ -233,6 +235,22 @@ class MonitorService : Service() {
             } catch (e: Exception) {
                 Log.e(TAG, "保存夜次报告失败", e)
             }
+        }
+    }
+
+    /**
+     * 导出的 JSON 额外带上 App 版本号。
+     * core 不知道 App 的版本（core 是纯 Kotlin 库，将来可能给 iOS 用），
+     * 所以这个字段由 App 层补。补失败就退回原始 JSON，不能因为补字段把整份报告丢掉。
+     */
+    private fun reportJsonWithAppVersion(report: NightReport, appVersion: String): String {
+        return try {
+            JSONObject(report.toJson())
+                .put("app_version", appVersion)
+                .toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "给报告 JSON 补 app_version 失败，导出原始内容", e)
+            report.toJson()
         }
     }
 

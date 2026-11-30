@@ -86,4 +86,35 @@ class ReleaseParserTest {
         assertFalse(UpdateChecker.isRepoConfigured("no-slash"))
         assertFalse(UpdateChecker.isRepoConfigured("a/b/c"))
     }
+
+    @Test
+    fun markdownNotesAreRenderedAsPlainText() {
+        val md = """
+            ## 下载
+
+            - Android：`sleeptone-v0.2.0-2.apk`
+            - SHA-256：`abc123`
+
+            **Full Changelog**: https://github.com/vee2046/sleeptone/commits/v0.2.0
+        """.trimIndent()
+        val text = ReleaseParser.toPlainText(md)
+        // 标题的 # 被去掉，但文字还在
+        assertTrue(text.contains("下载"))
+        assertFalse(text.contains("##"))
+        // 列表符号变成中文圆点
+        assertTrue(text.contains("· Android：") || text.contains("· Android:"))
+        assertFalse(text.contains("- Android"))
+        // 反引号被去掉，文件名还在
+        assertTrue(text.contains("sleeptone-v0.2.0-2.apk"))
+        assertFalse(text.contains("`"))
+        // 加粗标记被去掉
+        assertTrue(text.contains("Full Changelog"))
+        assertFalse(text.contains("**"))
+    }
+
+    @Test
+    fun plainTextNotesSurviveUnchanged() {
+        val plain = "修了几个小问题。"
+        assertEquals(plain, ReleaseParser.toPlainText(plain))
+    }
 }

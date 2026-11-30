@@ -176,4 +176,9 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnit()
+    // 真实 APK 的签名块测试（可选）：
+    // ./gradlew :android-app:testDebugUnitTest -Dsleeptone.test.apk=/path/to/xxx.apk
+    System.getProperty("sleeptone.test.apk")?.let {
+        systemProperty("sleeptone.test.apk", it)
+    }
 }

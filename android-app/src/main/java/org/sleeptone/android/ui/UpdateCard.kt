@@ -1,5 +1,6 @@
 package org.sleeptone.android.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.sleeptone.android.data.NightEntity
+import org.sleeptone.android.update.ReleaseParser
 import org.sleeptone.android.update.UpdateInstaller
 import org.sleeptone.android.update.UpdateViewModel
 import org.sleeptone.core.ALGORITHM_VERSION
@@ -68,6 +74,7 @@ fun UpdateCard(
     val context = LocalContext.current
     val state by vm.state.collectAsState()
     var editingRepo by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // 启动后延迟几秒自动检查一次，别让网络拖慢冷启动
     LaunchedEffect(Unit) {
@@ -158,9 +165,10 @@ fun UpdateCard(
 
                 is UpdateViewModel.State.Available -> {
                     NoticeLine("发现新版本 ${s.release.version.display()}", Good)
-                    if (s.release.notes.isNotBlank()) {
+                    val notes = ReleaseParser.toPlainText(s.release.notes)
+                    if (notes.isNotBlank()) {
                         Text(
-                            s.release.notes.take(600),
+                            notes.take(600),
                             style = MaterialTheme.typography.bodySmall,
                             color = OnSurfaceVariant
                         )
@@ -222,8 +230,15 @@ fun UpdateCard(
                             onClick = {
                                 if (!UpdateInstaller.canInstallPackages(context)) {
                                     UpdateInstaller.openInstallPermissionSettings(context)
+                                    toast(context, "请先允许「安装未知来源应用」，再回来点「安装」")
                                 } else {
-                                    UpdateInstaller.install(context, s.file)
+                                    // 验签要读文件，别卡住界面；失败原因必须告诉用户，不能闷声不响
+                                    scope.launch {
+                                        val error = withContext(Dispatchers.IO) {
+                                            UpdateInstaller.install(context, s.file)
+                                        }
+                                        if (error != null) toast(context, error)
+                                    }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -368,3 +383,8 @@ private fun formatBytes(v: Long): String = when {
 
 private fun formatCheckTime(ts: Long): String =
     SimpleDateFormat("M 月 d 日 HH:mm", Locale.getDefault()).format(Date(ts))
+
+/** 弹一句提示。失败原因必须让人看见，不能闷声不响 */
+private fun toast(context: android.content.Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+}

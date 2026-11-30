@@ -203,6 +203,12 @@ App 认的就是这个文件名——脚本生成的，一定守规矩；tag 是
 ```
 
 > 国内网络下载 Gradle 慢的话，可以用仓库里自带的：`.tools/gradle-8.11.1/bin/gradle`
+>
+> 依赖默认走阿里云镜像（国内快）。**在境外网络或 CI 里想走官方源**，加环境变量：
+>
+> ```bash
+> SLEEPTONE_MIRROR=none ./gradlew :core:test
+> ```
 
 ### 命令行工具
 
@@ -253,6 +259,7 @@ sleeptone/
 | [docs/eval-plan.md](./docs/eval-plan.md) | 评测方案：标注、指标、CI 门禁 | 要做评测的人 |
 | [docs/stories.md](./docs/stories.md) | 用户故事与验收标准 | 开发者 |
 | [docs/test-scenarios.md](./docs/test-scenarios.md) | 测试场景 | 测试 |
+| [docs/update.md](./docs/update.md) | 版本号体系、发版流程、验签与安装 | 要改更新流程的人 |
 
 ## 开源治理
 

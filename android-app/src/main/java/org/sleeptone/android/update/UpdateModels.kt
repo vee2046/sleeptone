@@ -118,4 +118,45 @@ object ReleaseParser {
 
     private fun extractInt(json: String, key: String): Int? =
         Regex("\"$key\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull()
+
+    private val LINK_REGEX = Regex("\\[([^\\]]*)]\\([^)]*\\)")
+    private val BOLD_REGEX = Regex("\\*\\*(.+?)\\*\\*")
+
+    /**
+     * 把 Release 说明（Markdown）转成手机上能直接读的纯文本。
+     *
+     * Release 说明是人手写的 Markdown，App 里没有 Markdown 渲染器，
+     * 直接显示会出现 `## 标题`、`- 列表`、`**加粗**`、反引号这类原始标记。
+     * 这里做一次保守清洗：去掉标记符、保留文字与结构，不试图做完整排版。
+     */
+    fun toPlainText(markdown: String): String {
+        val out = StringBuilder()
+        var inFence = false
+        for (raw in markdown.lines()) {
+            var line = raw.trim()
+            if (line.startsWith("```")) {
+                inFence = !inFence
+                continue
+            }
+            if (inFence) {
+                out.append("  ").append(line).append('\n')
+                continue
+            }
+            if (line.isEmpty()) {
+                // 连续空行压成一个
+                if (!out.isEmpty() && !out.endsWith("\n\n")) out.append('\n')
+                continue
+            }
+            line = line.trimStart('#').trim()
+            line = line.trimStart('>').trim()
+            if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ")) {
+                line = "· " + line.drop(2)
+            }
+            line = BOLD_REGEX.replace(line) { it.groupValues[1] }
+            line = line.replace("`", "")
+            line = LINK_REGEX.replace(line) { it.groupValues[1] }
+            out.append(line).append('\n')
+        }
+        return out.toString().trim()
+    }
 }

@@ -1,6 +1,6 @@
 # SleepTone 核心规格 — 检测管线与数据模型
 
-- 版本：v1.3（事实层 / 结论层分离修订）
+- 版本：v1.4（版本号体系与自动更新）
 - 上游文档：[PRD](../prd.md) · [评测方案](./eval-plan.md)
 - 状态：待评审
 
@@ -10,6 +10,25 @@
 ---
 
 ## 修订记录
+
+### v1.4 — 版本号体系与自动更新
+
+用户指令：「增加版本号 概念，把 apk 放到 GitHub Release，做自动更新」。
+
+本次修订改了 6 处：
+
+| # | v1.3 的问题 | v1.4 的修正 |
+|---|---|---|
+| K1 | 「版本」是一个含混概念——App 版本、算法版本、参数配置三件事经常被混为一谈 | 明确**三件套**：**App 版本**（语义化 + 单调构建号）/ **算法版本**（core 自己的 semver）/ **参数指纹**（`config_hash`）。三者独立演进、分别入库（§9.3） |
+| K2 | 版本号散落多处，改一次要翻三个文件 | **唯一真源** = `gradle.properties` 的 `appVersionName` / `appVersionCode`；`githubRepo` 同处配置。core 的算法版本是 `core/.../Core.kt` 里的 `ALGORITHM_VERSION` 常量 |
+| K3 | 发版靠人工，产物散落各处，用户不知道去哪下 | **GitHub Release** 作为分发渠道：打 `v*` tag → CI 自动构建、验签、改名、生成 `sleeptone-release.json` 清单、创建 Release。附件命名 `sleeptone-v<版本名>-<构建号>.apk` |
+| K4 | 从非商店渠道装 APK 有被篡改的风险 | **安装前验签**：比对下载包的签名证书与已装 App 的证书，不一致直接拒绝安装并说明原因。签名密钥故意公开（让本地包与 Release 包能互相覆盖），风险在仓库写权限（PRD A11） |
+| K5 | 数据库里不知道某条报告是用哪个 App 版本产生的 | `nights` 表新增 `app_version` 字段（`"0.2.0 (2)"` 格式），随报告一起落库；Room 库版本 1 → 2，配 `MIGRATION_1_2` |
+| K6 | 此前写「全程不联网」的隐私承诺与实际不符（新增了更新检查请求） | 隐私承诺**收窄并写实**：录音分析**全程本地**；**唯一网络请求是查 GitHub 上的版本号**，不含任何用户数据，可一键关闭自动检查（§9.3.4） |
+
+> **K1 的实际后果**：用户反馈「昨晚的报告和昨天不一样」时，能立刻分清是
+> **App 升级了**、**算法改了**、还是**参数变了**——这在开源项目里是常见的扯皮来源。
+> 三者分别记录后，扯皮变成一行 SQL。
 
 ### v1.3 — 事实层 / 结论层分离修订（用户实测反馈驱动）
 
@@ -688,6 +707,7 @@ nights(
   suspected_snore_count INTEGER,
   quality_tier TEXT,                    -- ★ v1.3 新增：full|short|insufficient
   quality_note TEXT,                    -- ★ v1.3 新增：给用户看的档位说明
+  app_version TEXT,                     -- ★ v1.4 新增："0.2.0 (2)"，产出这条报告的 App 版本
   algorithm_version TEXT,
   config_hash TEXT, config_snapshot TEXT,      -- ★ v1.1：快照，不只 hash
   stale INTEGER DEFAULT 0,
@@ -823,6 +843,7 @@ meta(key TEXT PK, value TEXT)   -- schema_version | app_version | installed_at
 - 迁移策略：**只升不降**；每次 App 启动执行幂等迁移
 - 降级安装不支持（回退版本需恢复备份）
 - 导出 JSON 的 `schema_version` 与数据库 schema 版本独立
+- **v1.4 实际迁移**：`nights` 表 v1 → v2，`ALTER TABLE nights ADD COLUMN app_version TEXT NOT NULL DEFAULT ''`（★ v1.4：记录产出该报告的 App 版本）
 
 ### 8.4 导出格式
 
@@ -831,7 +852,8 @@ meta(key TEXT PK, value TEXT)   -- schema_version | app_version | installed_at
 ```json
 {
   "schema_version": "1.1",
-  "algorithm_version": "0.1.0",
+  "app_version": "0.2.0 (2)",
+  "algorithm_version": "0.2.0",
   "config_hash": "4a967964c38e977",
   "duration_ms": 25014,
   "sleep_duration_ms": 0,
@@ -901,6 +923,11 @@ meta(key TEXT PK, value TEXT)   -- schema_version | app_version | installed_at
 > **单夜导出**（实现版）优先——它是用户在报告页点「导出这份报告」拿到的东西。
 > 批量导出留待后续实现，届时复用单夜结构。
 
+> ★ **v1.4 说明**：顶层新增 `app_version`（形如 `"0.2.0 (2)"`）。
+> core 是纯 Kotlin 库、不知道 App 版本，所以这个字段由 **App 层**在落库时补
+> （`MonitorService.reportJsonWithAppVersion()`）。CLI 导出的 JSON **不含**此字段——
+> CLI 没有 App 概念，这是有意的不一致，不是 bug。
+
 **导出内容默认不含音频。** 是否包含音频片段由用户显式勾选，且需单独加密。
 
 ---
@@ -930,6 +957,90 @@ meta(key TEXT PK, value TEXT)   -- schema_version | app_version | installed_at
 ### 9.2 因果流式的具体含义
 
 核心库的 `process(frame)` 只依赖 `frame` 与内部状态。禁止「读后续帧再决定当前帧标签」的模式。所有需要上下文对称性的判断（如段落结束）必须在段结束后统一回填，并接受**延迟判定**（§4.2.1：≤ 8 s）。
+
+### 9.3 版本号体系与自动更新 ★ v1.4 新增
+
+#### 9.3.1 三件套版本号
+
+「版本」在本项目里是**三件不同的事**，必须分开记录、分开演进：
+
+| 名字 | 是什么 | 谁定 | 存哪 | 什么时候变 |
+|---|---|---|---|---|
+| **App 版本** | 用户看到的这个安装包 | `gradle.properties` 的 `appVersionName`（`0.2.0`）+ `appVersionCode`（`2`） | `BuildConfig.VERSION_NAME` / `VERSION_CODE`；落库到 `nights.app_version` | 发布新包时 |
+| **算法版本** | core 这套检测逻辑的版本 | `core/.../Core.kt` 的 `const val ALGORITHM_VERSION = "0.2.0"` | `NightReport.algorithmVersion`；落库到 `nights.algorithm_version` | **改了检测逻辑或默认参数**时（语义化：改判据 = minor，改公式 = major） |
+| **参数指纹** | 具体参数取值 | 由 `AlgorithmConfig.canonical()` 计算（FNV-1a 64） | `NightReport.configHash`；落库到 `nights.config_hash` | 任何默认参数变化（自动变化，**必须**跟着算法版本一起动） |
+
+> **为什么要分开**：`config_hash` 变了但 `algorithm_version` 没变 → 说明参数被调了，报告不可比；
+> `algorithm_version` 变了 → 事实层可能变，历史数据的 BI 不能直接续算（§9 不变式表「算法升级不破坏历史」）。
+
+**构建号（versionCode）**是单调递增的整数，**只增不减**，跨版本唯一。自动更新的新旧比较**只看构建号**，不看版本名字符串（名字可能写错、可能回退）。
+
+#### 9.3.2 唯一真源
+
+| 文件 | 键 | 作用 |
+|---|---|---|
+| `gradle.properties` | `appVersionName` | App 语义化版本名 |
+| `gradle.properties` | `appVersionCode` | App 构建号（单调递增） |
+| `gradle.properties` | `githubRepo` | `owner/repo`，App 内检查更新的目标仓库 |
+| `core/.../Core.kt` | `ALGORITHM_VERSION` | 算法版本 |
+
+App 与算法版本**故意不联动**：改了 UI 不该改算法版本；改了阈值公式则必须改算法版本。
+
+#### 9.3.3 发版流程（GitHub Release）
+
+```
+1. 改 gradle.properties：appVersionName=0.3.0、appVersionCode=3
+2. 提交并推送：git commit -am "..." && git push
+3. 打标签：git tag v0.3.0 && git push origin v0.3.0
+4. CI 自动：跑测试 → assembleRelease → apksigner 验签
+            → 改名 sleeptone-v0.3.0-3.apk
+            → 生成 sleeptone-release.json（含 version_name / version_code / apk_asset / sha256）
+            → gh release create v0.3.0
+```
+
+**CI 硬门禁**：tag 里的版本名必须与 `gradle.properties` 的 `appVersionName` 一致，否则工作流直接失败。这挡住「改了版本号忘了同步 tag」这类最常见的发版事故。
+
+**附件命名规则**：`sleeptone-v<版本名>-<构建号>.apk`。App 端靠正则 `^sleeptone-v?(\d+(?:\.\d+)*)-(\d+)\.apk$` 解析出版本名与构建号；若有多个 APK 附件，取**构建号最大的那个**。
+
+**为什么额外发 `sleeptone-release.json`**：GitHub API 的 `latest release` 不保证每个第三方 App 都能拿到完整附件列表，且附件名是约定而非结构化字段。一份自描述的清单（JSON）让 App 端**优先读权威版本号**，读不到再退回解析附件名。
+
+#### 9.3.4 App 内更新流程
+
+```
+启动 → 延迟 4 s → （自动检查开关开着？）→ GET https://api.github.com/repos/<repo>/releases/latest
+                                                                 ↓
+                                            读 sleeptone-release.json 取权威版本号
+                                            读不到 → 退回解析附件名
+                                                                 ↓
+                     构建号 > 当前构建号？ ── 否 → 「已是最新版本」
+                                    │ 是
+                                    ↓
+                        显示「发现新版本 0.3.0 (3)」+ 下载按钮
+                                    ↓
+                        下载到 cache/updates/*.apk（先写 .part 再改名）
+                                    ↓
+                    验签：比对下载包的签名证书与已装 App 的证书
+                                    ↓
+              不一致 → 拒绝安装并说明「签名不一致，可能是被篡改的包」
+                        一致 → 检查「允许安装未知来源」权限 → 调系统安装器
+```
+
+**不变式**：
+
+| 不变式 | 保证方式 |
+|---|---|
+| 联网失败不阻塞使用 | 更新检查是纯附加功能，失败时静默（手动触发才提示） |
+| 更新不丢数据 | 升级是覆盖安装，Room 库不动；库版本变化走 `MIGRATION_*` |
+| 不能装来路不明的包 | 安装前强制验签，证书不一致直接拒绝 |
+| 用户能关掉联网 | 「启动时自动检查更新」开关，默认开，可关；关闭后只有手动点击才联网 |
+
+#### 9.3.5 隐私表述修订（v1.3 → v1.4）
+
+v1.3 写的是「全程不联网」。加入更新检查后这句不再准确。**准确表述**：
+
+> 录音分析**全程在手机本地完成**，录音本身不上传、原始音频算完即丢。
+> App 唯一的网络请求是向 GitHub 查询有没有新版本，**这个请求不包含任何用户数据**（只带仓库地址）。
+> 关掉「启动时自动检查更新」后，App 在不点击「检查更新」时不发起任何网络请求。
 
 ---
 
