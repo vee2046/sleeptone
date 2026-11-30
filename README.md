@@ -5,6 +5,9 @@
 
 App 完全开源，全部检测在手机本地完成，**录音不会上传到任何服务器**。
 
+- 仓库：<https://github.com/vee2046/sleeptone>
+- 下载：<https://github.com/vee2046/sleeptone/releases>（App 里也能一键检查更新）
+
 ---
 
 ## 怎么用（三步）
@@ -76,6 +79,66 @@ App 完全开源，全部检测在手机本地完成，**录音不会上传到�
 - 如果报告显示长时间的声音中断，建议是「**建议自行咨询专业人士**」，而不是
   「你该去看呼吸科」。
 
+## 版本与自动更新
+
+App 首页最下面有一张「关于与更新」卡片，管着版本号和更新。
+
+### 三个版本号，三件不同的事
+
+| 叫什么 | 是什么 | 什么时候变 | 在哪看 |
+|---|---|---|---|
+| **App 版本** | 整个应用的发布版本，比如 `0.2.0 (2)` | 任何用户能看见的变化（包括改文案） | 「关于与更新」卡片；每条历史记录也存了一份 |
+| **算法版本** | 检测逻辑自己的版本，比如 `0.2.0` | 判定规则、阈值、特征算法变了 | 「关于与更新」卡片；报告 JSON 里也有 |
+| **参数指纹** | 本次实际用的参数的一串哈希，比如 `dcb3815b8de9716` | 任何一个参数值变了 | 「关于与更新」卡片；每条历史记录存了一份 |
+
+为什么要分三个？因为它们回答的是不同的问题：
+**发版了没有**、**算法改了没有**、**这次跑的参数是哪些**。
+想复现一份历史报告，三个都要有。
+
+版本号的唯一真源是 `gradle.properties`：
+
+```properties
+appVersionName=0.2.0   # 语义化版本，用户看得见
+appVersionCode=2       # 单调递增整数，Android 判断「是不是更新的版本」靠它
+githubRepo=vee2046/sleeptone
+```
+
+### 怎么发一个新版本
+
+```bash
+# 1. 改 gradle.properties：appVersionName 加一个小版本，appVersionCode 加 1
+# 2. 提交并打 tag
+git add -A && git commit -m "发布 v0.3.0"
+git tag v0.3.0 && git push origin main --tags
+```
+
+打上 `v` 开头的 tag 之后，GitHub Actions 会自动：跑测试 → 构建 APK →
+创建 Release → 把 APK 挂上去。**测试不过就不会发版。**
+
+Release 上的附件长这样：
+
+```
+sleeptone-v0.3.0-3.apk      ← 名字里带着版本号和构建号
+sleeptone-release.json      ← 版本信息的机器可读版本
+```
+
+App 认的就是这个文件名——脚本生成的，一定守规矩；tag 是人写的，可能写成
+`v0.3.0` 也可能写成 `release-0.3.0`，App 不依赖它。
+
+### App 里怎么更新
+
+1. 启动约 4 秒后自动查一次（有网络的话），发现新版本会在「关于与更新」里提示
+2. 也可以随时点「检查更新」
+3. 点「下载更新」→ 下载完 → 点「安装」→ 系统安装界面
+4. 第一次安装要允许「安装未知来源应用」
+
+**下载下来的包会先验签名**：签名和当前装着的 App 不一致就拒绝安装，
+并说明原因。因为仓库里的签名密钥是公开的（为了让本地编译的包和 Release 上的包
+能互相覆盖安装），所以这道校验是最后一道防线，不能省。
+
+> ⚠️ 从 0.1.0 升到 0.2.0 需要**先卸载旧版**再装新版：0.1.0 用的是 Android 默认的
+> 调试密钥，0.2.0 换成了项目自己的密钥（否则没法自动更新）。之后就不会再有这个问题。
+
 ## 常见问题
 
 **「我只录了 2 分钟，为什么没有分数？」**
@@ -107,7 +170,10 @@ App 完全开源，全部检测在手机本地完成，**录音不会上传到�
 | 检测诊断块 + 一键导出 JSON | 可用 |
 | 本地夜次报告存储（Room） | 可用 |
 | 命令行工具 `sleeptone`（读 WAV 出报告 + JSON） | 可用 |
-| 单元测试 10 项全绿（含「流式 == 离线」硬门禁） | 可用 |
+| 版本号体系（App 版本 / 算法版本 / 参数指纹） | 可用 |
+| GitHub Release 自动发布（打 tag 自动发版） | 可用 |
+| App 内检查更新 + 下载 + 验签 + 升级 | 可用 |
+| 单元测试 20 项全绿（算法 11 + 更新 9，含「流式 == 离线」硬门禁） | 可用 |
 
 ### ⏳ 还没做
 
@@ -126,18 +192,22 @@ App 完全开源，全部检测在手机本地完成，**录音不会上传到�
 
 ```bash
 # 需要 JDK 17+ 和 Android SDK（compileSdk 35）
-.tools/gradle-8.11.1/bin/gradle :android-app:assembleDebug
+./gradlew :android-app:assembleDebug
 # 产物会自动复制到项目根目录：sleeptone-debug.apk
 # 原始产物：android-app/build/outputs/apk/debug/android-app-debug.apk
 # 直接安装：adb install -r sleeptone-debug.apk
 
-.tools/gradle-8.11.1/bin/gradle :core:test     # 跑算法测试
+./gradlew :core:test                     # 跑算法测试
+./gradlew :android-app:testDebugUnitTest # 跑更新逻辑测试
+./gradlew :android-app:assembleRelease   # 出 release 包（和 GitHub Release 同签名）
 ```
+
+> 国内网络下载 Gradle 慢的话，可以用仓库里自带的：`.tools/gradle-8.11.1/bin/gradle`
 
 ### 命令行工具
 
 ```bash
-.tools/gradle-8.11.1/bin/gradle :cli:installDist
+./gradlew :cli:installDist
 ./cli/build/install/cli/bin/cli 你的录音.wav        # 中文报告
 ./cli/build/install/cli/bin/cli 你的录音.wav --json  # 结构化输出
 ```
@@ -167,7 +237,9 @@ sleeptone/
 │   ├── audio/               #   AudioRecord 采集
 │   ├── monitor/             #   前台服务
 │   ├── data/                #   Room 存储
+│   ├── update/              #   检查更新、下载 APK、验签、安装
 │   └── ui/                  #   Compose 界面
+├── .github/workflows/       # CI（测试+构建）与 Release（打 tag 自动发版）
 ├── tools/make_test_wav.py   # 合成测试音频
 └── docs/                    # 设计与规格文档
 ```
@@ -184,17 +256,22 @@ sleeptone/
 
 ## 开源治理
 
-- 核心库建议 **Apache-2.0**（App 层是否 AGPL-3.0 待定）
+- 许可证 **Apache-2.0**（见 `LICENSE`）
 - **代码许可与数据许可分开声明**——将来若开放标注数据集，走单独的访问申请流程
 - 贡献流程：算法变更**必须附评测对比**（消融 + 归因），无评测不合并
 - `sleeptone-core` 遵循 semver；配置 schema 独立版本；破坏性变更走 release note
+- `keystore.properties` 和 `android-app/keystore/sleeptone.jks` 是**故意公开**的，
+  目的是让本地编译的包和 Release 上的包能互相覆盖安装；fork 之后请换成自己的密钥
 
 ## 隐私
 
-- 默认**不申请网络权限**
+- **录音和分析全程在本机**，不联网、不上传
 - 原始音频**算完特征即丢**，不落盘、不上传
 - 数据库里只有事件级数据（时间戳、强度、分类），没有声音本身
-- 「无网络请求」是**可被观察的**验收项，不是一句承诺
+- App 只有**一种网络请求**：向 `api.github.com` 查有没有新版本（外加下载新版本）。
+  请求里**不含任何用户数据**——没有设备信息、没有录音、没有报告内容
+- 不想联网就把「关于与更新」里的「启动时自动检查更新」关掉，
+  那样只有你手动点「检查更新」才会发出请求
 
 ## 免责
 
